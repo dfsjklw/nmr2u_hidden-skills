@@ -1,7 +1,6 @@
 #pragma once
-// In-match diagnostics for hidden-skills: logs active responder skills, UKCheatManager::PlayerSkillEffects,
-// loaded SD_*/GE_* assets, live UGameplayEffect CDO modifiers/components, and UKAttributeSet_Item /
-// UKAttributeSet_Stamina values to unchained.log.
+// In-match diagnostics for hidden-skills: logs active responder skills, loaded Default__GE_*_C CDO
+// modifiers/components, and live UKAttributeSet_Item / UKAttributeSet_Stamina values to unchained.log.
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -12,7 +11,6 @@
 
 namespace hidden_skills::inspect {
 
-constexpr int kCheatSkillEffects = 0x1a8;  // UKCheatManager::PlayerSkillEffects (TArray)
 constexpr uint32_t kItemSetVt = off::ItemEffect.vtable;
 constexpr uint32_t kStaminaSetVt = off::StaminaEffect.vtable;
 
@@ -44,11 +42,6 @@ constexpr int kGeGrantedAbilities = 0x9f0;    // TArray
 constexpr int kGeComponents = 0xa60;          // TArray<UGameplayEffectComponent*>
 constexpr int kExecDefSize = 0x48;            // sizeof(FGameplayEffectExecutionDefinition)
 constexpr int kModInfoSize = 0x338;           // sizeof(FGameplayModifierInfo)
-
-struct RawArray {
-    void** data;
-    int num, max;
-};
 
 struct RawByteArray {
     char* data;
@@ -120,13 +113,17 @@ inline const char* DurationPolicyName(uint8_t p) {
 inline const char* ModifierOpName(uint8_t op) {
     switch (op) {
         case 0:
-            return "Add";
+            return "AddBase";
         case 1:
-            return "Mul";
+            return "MulAdd";
         case 2:
-            return "Div";
+            return "DivAdd";
         case 3:
             return "Override";
+        case 4:
+            return "MulCompound";
+        case 5:
+            return "AddFinal";
         default:
             return "?";
     }
@@ -155,7 +152,7 @@ inline void DumpGameplayEffect(void* cdo, const char* cdoName, LogFn&& log) {
     const RawByteArray& execs = At<RawByteArray>(cdo, kGeExecutions);
     const RawByteArray& conds = At<RawByteArray>(cdo, kGeConditionalEffects);
     const RawByteArray& abils = At<RawByteArray>(cdo, kGeGrantedAbilities);
-    const RawArray& comps = At<RawArray>(cdo, kGeComponents);
+    const picker::List& comps = At<picker::List>(cdo, kGeComponents);
 
     const bool modsValid = mods.num >= 0 && mods.num <= 256 && (mods.num == 0 || mods.data != nullptr);
     const bool execsValid = execs.num >= 0 && execs.num <= 64 && (execs.num == 0 || execs.data != nullptr);
@@ -251,85 +248,13 @@ inline std::string ExtractSkills(const std::string& responderJson) {
     return responderJson.substr(start, end - start + 1);
 }
 
-inline void* FindCheatManager(const UnchainedApi* api) {
-    void *ch = nullptr, *mv = nullptr;
-    if (api && api->player(&ch, &mv) && ch) {
-        if (void* pc = At<void*>(ch, off::PawnController)) {
-            if (void* cm = At<void*>(pc, off::CheatManager)) return cm;
-            if (void* cm = At<void*>(pc, off::OwnCheatManager)) return cm;
-        }
-    }
-    const uint64_t cls = picker::N("KCheatManager");
-    return picker::Each([&](void* o, char*) {
-        return !(At<int>(o, off::ObjectFlags) & 0x10) && picker::ClassOf(o) == cls;
-    });
-}
-
 inline void Dump(const UnchainedApi* api, void* self, const std::string& responderJson, bool printToScreen) {
     if (!api || !self) return;
     auto log = [&](const std::string& s) { api->log(self, s.c_str()); };
     log("diag: === hidden-skills match diagnostics ===");
     log("diag: backend responder skills = " + ExtractSkills(responderJson));
 
-    // 1. Check UKCheatManager::PlayerSkillEffects
-    static constexpr const char* kEffectNames[] = {
-        "GE_DevilsPact_C",        "GE_DevilsPact_Ultimate_C", "SD_DevilsPact",
-        "SD_DevilsPact_Ultimate", "GE_TeddyBear_C",           "GE_TeddyBear_Ultimate_C",
-        "SD_TeddyBear_Ultimate",  "GE_Guts_Ultimate_C",       "GE_Headhunter_Ultimate_C",
-        "SD_Headhunter_Ultimate",
-    };
-    int effectCount = -1;
-    void* cm = FindCheatManager(api);
-    if (!cm) {
-        log("diag: KCheatManager not found");
-    } else {
-        const RawArray& arr = At<RawArray>(cm, kCheatSkillEffects);
-        if (arr.data && arr.num >= 0 && arr.num <= 4096) {
-            effectCount = arr.num;
-            std::string matched;
-            for (int i = 0; i < arr.num; ++i) {
-                void* elem = arr.data[i];
-                if (!elem) continue;
-                const uint64_t nm = picker::NameOf(elem);
-                for (auto* target : kEffectNames) {
-                    if (nm == picker::N(target)) {
-                        if (!matched.empty()) matched += ", ";
-                        matched += target;
-                    }
-                }
-            }
-            char line[512];
-            std::snprintf(line, sizeof(line), "diag: PlayerSkillEffects count=%d, matched=[%s]", arr.num,
-                          matched.c_str());
-            log(line);
-        } else {
-            char line[128];
-            std::snprintf(line, sizeof(line), "diag: PlayerSkillEffects invalid (data=%p num=%d)", arr.data, arr.num);
-            log(line);
-        }
-    }
-
-    // 2. Check loaded SD_*/GE_* objects in GUObjectArray and collect Default__GE_* CDOs
-    static constexpr const char* kLoadedNames[] = {
-        "SD_DevilsPact",
-        "SD_DevilsPact_Ultimate",
-        "GE_DevilsPact_C",
-        "GE_DevilsPact_Ultimate_C",
-        "Default__GE_DevilsPact_C",
-        "Default__GE_DevilsPact_Ultimate_C",
-        "SD_TeddyBear_Ultimate",
-        "GE_TeddyBear_Ultimate_C",
-        "Default__GE_TeddyBear_Ultimate_C",
-        "SD_Guts_Ultimate",
-        "GE_Guts_Ultimate_C",
-        "Default__GE_Guts_Ultimate_C",
-        "SD_Averaging_Ultimate",
-        "GE_Averaging_Ultimate_C",
-        "Default__GE_Averaging_Ultimate_C",
-        "SD_Headhunter_Ultimate",
-        "GE_Headhunter_Ultimate_C",
-        "Default__GE_Headhunter_Ultimate_C",
-    };
+    // 1. Collect loaded Default__GE_* CDOs in GUObjectArray
     static constexpr const char* kCdoNames[] = {
         "Default__GE_TeddyBear_C",
         "Default__GE_TeddyBear_Ultimate_C",
@@ -365,40 +290,30 @@ inline void Dump(const UnchainedApi* api, void* self, const std::string& respond
     };
 
     std::string loaded;
-    std::vector<uint64_t> want;
-    want.reserve(sizeof(kLoadedNames) / sizeof(kLoadedNames[0]));
-    for (auto* s : kLoadedNames) want.push_back(picker::N(s));
-
     std::vector<uint64_t> wantCdos;
     wantCdos.reserve(sizeof(kCdoNames) / sizeof(kCdoNames[0]));
     for (auto* s : kCdoNames) wantCdos.push_back(picker::N(s));
 
     std::vector<std::pair<void*, const char*>> foundCdos;
     picker::Each([&](void* o, char*) {
+        if (!(At<int>(o, off::ObjectFlags) & 0x10)) return false;
         const uint64_t nm = picker::NameOf(o);
-        for (size_t i = 0; i < want.size(); ++i) {
-            if (nm == want[i]) {
+        for (size_t i = 0; i < wantCdos.size(); ++i) {
+            if (nm == wantCdos[i]) {
                 if (!loaded.empty()) loaded += ", ";
-                loaded += kLoadedNames[i];
+                loaded += kCdoNames[i];
+                foundCdos.emplace_back(o, kCdoNames[i]);
                 break;
-            }
-        }
-        if (At<int>(o, off::ObjectFlags) & 0x10) {
-            for (size_t i = 0; i < wantCdos.size(); ++i) {
-                if (nm == wantCdos[i]) {
-                    foundCdos.emplace_back(o, kCdoNames[i]);
-                    break;
-                }
             }
         }
         return false;
     });
-    log("diag: loaded assets = [" + loaded + "]");
+    log("diag: loaded GE CDOs = [" + loaded + "]");
 
     // Dump live UGameplayEffect CDO modifiers & components AFTER GUObjectArray iteration finishes
     for (const auto& [cdo, name] : foundCdos) DumpGameplayEffect(cdo, name, log);
 
-    // 3. Log live UKAttributeSet_Item & UKAttributeSet_Stamina values on local player
+    // 2. Log live UKAttributeSet_Item & UKAttributeSet_Stamina values on local player
     void *ch = nullptr, *mv = nullptr;
     float dmgBase = 0.0f, dmgCur = 0.0f;
     float stabBase = 0.0f, stabCur = 0.0f;
@@ -466,8 +381,8 @@ inline void Dump(const UnchainedApi* api, void* self, const std::string& respond
             swprintf_s(msg, L"[hidden-skills] Dmg=%.1f/%.1f Stab=%.1f/%.1f StabMod=%.2f/%.2f CDOs=%d (see unchained.log)",
                        dmgBase, dmgCur, stabBase, stabCur, stabModBase, stabModCur, static_cast<int>(foundCdos.size()));
         else
-            swprintf_s(msg, L"[hidden-skills] no item set on player, SkillEffects=%d CDOs=%d (see unchained.log)",
-                       effectCount, static_cast<int>(foundCdos.size()));
+            swprintf_s(msg, L"[hidden-skills] no item set on player, CDOs=%d (see unchained.log)",
+                       static_cast<int>(foundCdos.size()));
         api->print(self, msg);
     }
 }
