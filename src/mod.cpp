@@ -7,6 +7,7 @@
 #include "sdk/unchained.h"
 #include "sdk/game.h"
 #include "picker.h"
+#include "inspect.h"
 
 namespace steam {
 static std::atomic<bool> g_closed;
@@ -60,9 +61,21 @@ static bool Load(const UnchainedApi* api, void* self) {
     return true;
 }
 
-static bool Event(int event, intptr_t) {
-    if (event == UC_TICK && g_on) picker::Tick(g_save.OfferCount(), LogMsg);
-    if (event == UC_LEVEL) picker::Reset();
+static bool Event(int event, intptr_t arg) {
+    if (event == UC_TICK && g_on) {
+        picker::Tick(g_save.OfferCount(), LogMsg);
+        inspect::OnTick(g_api, g_self, g_save.Responder());
+    }
+    if (event == UC_LEVEL) {
+        picker::Reset();
+        inspect::Reset();
+    }
+    if (event == UC_CHAT && g_on && arg) {
+        if (!_wcsicmp(reinterpret_cast<const wchar_t*>(arg), L"!hskills")) {
+            inspect::Dump(g_api, g_self, g_save.Responder(), true);
+            return true;
+        }
+    }
     if (event == UC_CLOSE) {
         g_save.Leave();
         steam::g_closed = true;
