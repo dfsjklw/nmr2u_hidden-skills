@@ -6,6 +6,7 @@ An experimental **test mod** for [NMRiH2: Unchained](https://github.com/dysphie/
 
 > **Note / 注意**：
 > - This mod is for **testing**. Some skills may be unfinished, unbalanced, or have placeholder names/icons.
+> - **v0.2.0+**: Preserves and extends Unchained's self-pick skill picker (`KSkillSelectionWidget`) to display all stock + hidden skills in a scrollable list (since `core/character.h` normally skips extending the picker when a mod registers `api->responders`).
 > - Conflicts with the built-in **Progression** mod (only one mod can own `api->responders`).
 > - Uses an isolated local save file (`game\Unchained\progress\hidden_skills.json`) seeded from your existing `save.json`. Your original `save.json` and Steam Cloud are **not modified**.
 > - Changing mod settings requires a **game restart**.

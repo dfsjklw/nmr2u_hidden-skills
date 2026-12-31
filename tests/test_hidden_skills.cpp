@@ -50,6 +50,7 @@ int main(int argc, char** argv) {
         Expect(save.Open(), "default config opens");
         Expect(save.injected.size() == 15, "default config injects 15 skill entries");
         Expect(save.SkillCount() == 59, "SkillCount increases from 51 to 59");
+        Expect(save.OfferCount() == 59, "OfferCount is 59 for default config");
 
         std::string ans;
         Expect(save.Ask("gettitledata", "{\"Keys\":[\"characterSkills\"]}", ans), "gettitledata succeeds");
@@ -74,6 +75,7 @@ int main(int argc, char** argv) {
         save.config = {true, true, true};
         Expect(save.Open(), "full config opens");
         Expect(save.injected.size() == 24, "full config injects 24 skill entries");
+        Expect(save.OfferCount() == 75, "OfferCount is 75 with experimental and includeNormal");
 
         std::string ans;
         Expect(save.Ask("gettitledata", "{\"Keys\":[\"characterSkills\"]}", ans), "full gettitledata succeeds");

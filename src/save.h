@@ -48,6 +48,15 @@ public:
 
     Save() { file = "hidden_skills.json"; }
 
+    size_t OfferCount() {
+        std::lock_guard l(lock_);
+        const Value all = Table("characterSkills");
+        size_t n = 0;
+        for (const auto& s : all.fields)
+            if (Better(all, s.first).empty() || (config.includeNormal && injected.count(s.first) != 0)) ++n;
+        return n;
+    }
+
 protected:
     static Value MakeEntry(const char* avoid, const char* bracket) {
         Value avoidList = Lst();

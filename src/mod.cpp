@@ -5,6 +5,8 @@
 #include <string_view>
 
 #include "sdk/unchained.h"
+#include "sdk/game.h"
+#include "picker.h"
 
 namespace steam {
 static std::atomic<bool> g_closed;
@@ -21,7 +23,12 @@ static F Fn(const char* n) {
 namespace hidden_skills {
 static const UnchainedApi* g_api;
 static void* g_self;
+static bool g_on = false;
 static Save g_save;
+
+static void LogMsg(const char* s) {
+    if (g_api && g_self) g_api->log(g_self, s);
+}
 
 static const char* Answer(const char* call, const char* question) {
     static std::string answer;
@@ -49,10 +56,13 @@ static bool Load(const UnchainedApi* api, void* self) {
         api->responders(self, nullptr);
         return false;
     }
+    g_on = true;
     return true;
 }
 
 static bool Event(int event, intptr_t) {
+    if (event == UC_TICK && g_on) picker::Tick(g_save.OfferCount(), LogMsg);
+    if (event == UC_LEVEL) picker::Reset();
     if (event == UC_CLOSE) {
         g_save.Leave();
         steam::g_closed = true;
