@@ -50,12 +50,11 @@ public:
 
     size_t OfferCount() {
         std::lock_guard l(lock_);
-        const Value all = Table("characterSkills");
-        size_t n = 0;
-        for (const auto& s : all.fields)
-            if (Better(all, s.first).empty() || (config.includeNormal && injected.count(s.first) != 0)) ++n;
-        return n;
+        return offerCount_;
     }
+
+private:
+    size_t offerCount_ = 0;
 
 protected:
     static Value MakeEntry(const char* avoid, const char* bracket) {
@@ -100,6 +99,11 @@ protected:
         }
 
         Unlock();
+        const Value all = Table("characterSkills");
+        size_t offers = 0;
+        for (const auto& s : all.fields)
+            if (Better(all, s.first).empty() || (config.includeNormal && injected.count(s.first) != 0)) ++offers;
+        offerCount_ = offers;
         log("hidden-skills: injected " + std::to_string(injected.size()) + " skill entries");
     }
 

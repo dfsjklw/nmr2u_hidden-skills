@@ -51,8 +51,11 @@ int main(int argc, char** argv) {
         Expect(save.injected.size() == 15, "default config injects 15 skill entries");
         Expect(save.SkillCount() == 59, "SkillCount increases from 51 to 59");
         Expect(save.OfferCount() == 59, "OfferCount is 59 for default config");
+        Expect(save.OfferCount() == 59, "cached OfferCount remains stable across repeated calls");
 
         std::string ans;
+        Expect(save.Ask("getassignments", "{}", ans) && HasSubstr(ans, "\"Assignments\":[]"),
+               "getassignments returns empty assignments list");
         Expect(save.Ask("gettitledata", "{\"Keys\":[\"characterSkills\"]}", ans), "gettitledata succeeds");
         for (const char* k : {"Skill.TeddyBear", "Skill.TeddyBear_Ult", "Skill.DevilsPact", "Skill.DevilsPact_Ult",
                               "Skill.Averaging_Ult", "Skill.Guts_Ult", "Skill.Frontliner_Ult", "Skill.OneForOne_Ult",

@@ -139,7 +139,11 @@ inline void Show(void* w, bool on, Look look = Shown) { Ask(w, "SetVisibility", 
 struct State {
     std::map<std::string, void*> parts;
     void* lastPicker = nullptr;
+    void* lastHome = nullptr;
+    void* lastWorld = nullptr;
     ULONGLONG nextTick = 0;
+    ULONGLONG worldSince = 0;
+    int matchLooks = 0;
     bool retireAllowed = false;
 };
 
@@ -212,7 +216,7 @@ inline void* Find(const char* cls) {
 }
 
 inline void* FindHome() {
-    const uint64_t name = N("W_HomeScreen_C");
+    const uint64_t name = N("WBP_HomeScreen_New_C");
     return Each([&](void* o, char*) { return !(At<int>(o, off::ObjectFlags) & 0x10) && ClassOf(o) == name; });
 }
 
@@ -273,6 +277,8 @@ inline void HideProgress() {
                                           N("W_InventoryExperienceDisplay_C")};
     static const std::set<uint64_t> names{N("Button_ServiceRank"),
                                           N("Panel_NextSkillUnlock"),
+                                          N("Panel_WeeklyAssignments"),
+                                          N("W_ChallengeLogPanel"),
                                           N("VB_Rewards"),
                                           N("Text_LevelRequirement_Locked"),
                                           N("Text_LevelRequirement_Unlocked"),
@@ -339,8 +345,9 @@ inline void AllowRetiring() {
     if (g_state.retireAllowed) return;
     const uint64_t name = N("IsRetirementAvailable"), cls = N("KBackendCharacter");
     void* const f = Each([&](void* o, char*) { return NameOf(o) == name && Outer(o) && NameOf(Outer(o)) == cls; });
-    if (f && At<void*>(f, off::FunctionCode) == Base() + off::IsRetirementAvailable)
-        At<void*>(f, off::FunctionCode) = reinterpret_cast<void*>(hkMayRetire);
+    if (!f) return;
+    void*& code = At<void*>(f, off::FunctionCode);
+    if (code == Base() + off::IsRetirementAvailable) code = reinterpret_cast<void*>(hkMayRetire);
     g_state.retireAllowed = true;
 }
 
@@ -356,21 +363,46 @@ inline void TrimRetiring() {
         if (Has(slot, "SetVerticalAlignment")) Ask(slot, "SetVerticalAlignment", uint8_t(Middle));
 }
 
-inline void Reset() { g_state.lastPicker = nullptr; }
+inline void Reset() {
+    g_state.lastPicker = nullptr;
+    g_state.lastHome = nullptr;
+    g_state.lastWorld = nullptr;
+    g_state.worldSince = 0;
+    g_state.matchLooks = 0;
+}
 
-inline void Tick(size_t offerCount, void (*log)(const char*)) {
+inline void Tick(void* world, size_t offerCount, void (*log)(const char*)) {
     const ULONGLONG now = GetTickCount64();
     if (now < g_state.nextTick) return;
     g_state.nextTick = now + 1000;
 
-    void* const picker = Find("KSkillSelectionWidget");
-    if (!picker && !FindHome()) return;
+    if (world != g_state.lastWorld) {
+        g_state.lastWorld = world;
+        g_state.worldSince = now;
+        g_state.matchLooks = 0;
+    }
+
+    // In-match: run a few looks after match start (like core/character.h) to hide XP/weekly panels, then stop scanning.
+    if (world) {
+        if (g_state.matchLooks < 3 && now - g_state.worldSince > 4000ull * (g_state.matchLooks + 1)) {
+            ++g_state.matchLooks;
+            HideProgress();
+        }
+        return;
+    }
+
+    void* const home = FindHome();
+    if (!home) return;
+    if (home != g_state.lastHome) {
+        g_state.lastHome = home;
+        g_state.lastPicker = nullptr;
+    }
 
     HideProgress();
     TrimRetiring();
     AllowRetiring();
 
-    if (picker && picker != g_state.lastPicker) {
+    if (void* const picker = Find("KSkillSelectionWidget"); picker && picker != g_state.lastPicker) {
         g_state.lastPicker = picker;
         if (Extend(picker, offerCount) && log) log("hidden-skills: extended skill picker");
     }
