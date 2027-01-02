@@ -387,7 +387,8 @@ inline void Dump(const UnchainedApi* api, void* self, const std::string& respond
     }
 }
 
-inline void OnTick(const UnchainedApi* api, void* self, const std::string& responderJson) {
+template <class GetResponderFn>
+inline void OnTick(const UnchainedApi* api, void* self, GetResponderFn&& getResponder) {
     if (!api || !self) return;
     void *ch = nullptr, *mv = nullptr;
     if (!api->player(&ch, &mv) || !ch) return;
@@ -399,7 +400,7 @@ inline void OnTick(const UnchainedApi* api, void* self, const std::string& respo
     }
     if (g_dumpAt && now >= g_dumpAt) {
         g_dumpAt = 0;
-        Dump(api, self, responderJson, false);
+        Dump(api, self, getResponder(), false);
     }
 }
 

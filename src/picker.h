@@ -209,6 +209,7 @@ inline bool On(void* widget, uint64_t page) {
 inline void* Find(const char* cls) {
     const uint64_t name = N(cls);
     return Each([&](void* o, char*) {
+        if (At<int>(o, off::ObjectFlags) & 0x10) return false;
         if (Made(o, name)) return true;
         void* parent = At<void*>(At<void*>(o, off::ObjectClass), off::StructSuper);
         return parent && NameOf(parent) == name && Outer(o) && At<int>(o, off::PickerButtons + 8) > 0;
@@ -220,24 +221,28 @@ inline void* FindHome() {
     return Each([&](void* o, char*) { return !(At<int>(o, off::ObjectFlags) & 0x10) && ClassOf(o) == name; });
 }
 
-inline bool Extend(void* picker, size_t offerCount) {
-    if (!picker || !Gather()) return false;
+enum class ExtendResult : uint8_t { NotReady, AlreadyExtended, Extended };
+
+inline ExtendResult Extend(void* picker, size_t offerCount) {
+    if (!picker || !Gather()) return ExtendResult::NotReady;
     void* const panel = At<void*>(picker, off::PickerPanel);
     List& buttons = At<List>(picker, off::PickerButtons);
     const size_t want = std::min(offerCount, kMost);
-    if (!panel || !buttons.data || buttons.num <= 0 || size_t(buttons.num) >= want) return false;
+    if (!panel || !buttons.data || buttons.num <= 0) return ExtendResult::NotReady;
+    if (size_t(buttons.num) >= want) return ExtendResult::AlreadyExtended;
 
     void* const tree = Outer(panel);
     void* const player = Ask(picker, "GetOwningPlayer").get<void*>(0);
-    if (!tree || !player) return false;
+    if (!tree || !player) return ExtendResult::NotReady;
 
     void* const cls = At<void*>(buttons.data[0], off::ObjectClass);
     auto** all = static_cast<void**>(GameFn<void* (*)(size_t)>(off::Malloc)(want * sizeof(void*)));
-    if (!all) return false;
+    if (!all) return ExtendResult::NotReady;
     void* const list = New("ScrollBox", tree);
-    if (!list) {
+    void* const sized = list ? Sized(list, tree, 0, kPickerHeight) : nullptr;
+    if (!list || !sized) {
         GameFn<void (*)(void*)>(off::Free)(all);
-        return false;
+        return ExtendResult::NotReady;
     }
 
     int n = 0;
@@ -250,7 +255,7 @@ inline bool Extend(void* picker, size_t offerCount) {
         if (!all[n]) break;
     }
     for (int i = 0; i < n; ++i) Put(list, all[i], {0, 0, 12, 10});
-    Put(panel, Sized(list, tree, 0, kPickerHeight));
+    Put(panel, sized);
 
     const uint64_t about = N("CommonTextBlock_67");
     if (void* text = Each([&](void* o, char*) { return NameOf(o) == about && Inside(o, picker, 2); }))
@@ -260,7 +265,7 @@ inline bool Extend(void* picker, size_t offerCount) {
     void* const old = buttons.data;
     buttons = {all, n, int(want)};
     GameFn<void (*)(void*)>(off::Free)(old);
-    return true;
+    return ExtendResult::Extended;
 }
 
 inline void HideProgress() {
@@ -403,8 +408,13 @@ inline void Tick(void* world, size_t offerCount, void (*log)(const char*)) {
     AllowRetiring();
 
     if (void* const picker = Find("KSkillSelectionWidget"); picker && picker != g_state.lastPicker) {
-        g_state.lastPicker = picker;
-        if (Extend(picker, offerCount) && log) log("hidden-skills: extended skill picker");
+        const ExtendResult res = Extend(picker, offerCount);
+        if (res == ExtendResult::Extended) {
+            g_state.lastPicker = picker;
+            if (log) log("hidden-skills: extended skill picker");
+        } else if (res == ExtendResult::AlreadyExtended) {
+            g_state.lastPicker = picker;
+        }
     }
 }
 

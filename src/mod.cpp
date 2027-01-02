@@ -86,7 +86,7 @@ static bool Event(int event, intptr_t arg) {
     if (event == UC_TICK && g_on) {
         void* const world = (g_api && g_api->world) ? g_api->world() : nullptr;
         picker::Tick(world, g_save.OfferCount(), LogMsg);
-        if (g_logReport) inspect::OnTick(g_api, g_self, g_save.Responder());
+        if (g_logReport) inspect::OnTick(g_api, g_self, [] { return g_save.Responder(); });
     }
     if (event == UC_LEVEL) {
         picker::Reset();
